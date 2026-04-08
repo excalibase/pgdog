@@ -15,6 +15,8 @@ rand = "*"
 pgdog-vector = { path = "../pgdog-vector" }
 once_cell = "*"
 schemars.workspace = true
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"] }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 tempfile = "3.23.0"

@@ -57,6 +57,8 @@ http-body-util = "0.1"
 hyper-util = { version = "0.1", features = ["full"] }
 socket2 = "0.5.9"
 sha1 = "0.10"
+async-nats = "0.38"
+rustls = { version = "0.23", features = ["ring"] }
 indexmap = { version = "2.9", features = ["serde"] }
 lru = "0.16"
 hickory-resolver = "0.25.2"

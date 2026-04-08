@@ -20,6 +20,9 @@ use tokio::runtime::Builder;
 use tracing::{error, info};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Install rustls crypto provider early — needed by async-nats
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     let args = cli::Cli::parse();
     let command = args.command.clone();
     let mut overrides = pgdog::config::Overrides::default();
@@ -47,14 +50,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     bootstrap_logger(&args.config);
 
-    let config = match config::load(&args.config, &args.users) {
-        Ok(config) => config,
-        Err(err) => {
-            if matches!(command.as_ref(), Some(Commands::Configcheck)) {
-                error!("{}", err);
-                exit(1);
+    // Check for Postgres-backed config first
+    let pg_config_url = config::postgres_config_url();
+
+    let config = if pg_config_url.is_some() {
+        // Load TOML for general settings (port, workers, etc.)
+        let _ = config::load(&args.config, &args.users);
+        // Will load databases/users from Postgres after runtime is created
+        config::config().as_ref().clone()
+    } else {
+        match config::load(&args.config, &args.users) {
+            Ok(config) => config,
+            Err(err) => {
+                if matches!(command.as_ref(), Some(Commands::Configcheck)) {
+                    error!("{}", err);
+                    exit(1);
+                }
+                return Err(Box::new(err));
             }
-            return Err(Box::new(err));
         }
     };
 
@@ -66,7 +79,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     info!("🐕 PgDog {}", pgdog_version());
 
     // Get databases from environment or from --database-url args.
-    let config = if let Some(database_urls) = args.database_url {
+    let config = if pg_config_url.is_some() {
+        // Postgres config will be loaded after tokio runtime starts
+        config
+    } else if let Some(database_urls) = args.database_url {
         config::from_urls(&database_urls)?
     } else if let Ok(config) = config::from_env() {
         info!(
@@ -117,6 +133,12 @@ async fn pgdog(command: Option<Commands>) -> Result<(), Box<dyn std::error::Erro
     // are async, so doing this after Tokio launched seems prudent.
     net::tls::load()?;
 
+    // Load databases from Postgres if configured, otherwise use TOML.
+    if let Some(db_url) = config::postgres_config_url() {
+        info!("loading config from postgres: {}", db_url.split('@').last().unwrap_or("***"));
+        config::from_postgres(&db_url).await?;
+    }
+
     // Load databases and connect if needed.
     databases::init()?;
 
@@ -132,6 +154,11 @@ async fn pgdog(command: Option<Commands>) -> Result<(), Box<dyn std::error::Erro
 
     if let Some(healthcheck_port) = general.healthcheck_port {
         tokio::spawn(async move { healthcheck::server(healthcheck_port).await });
+    }
+
+    // NATS config watcher — reload on provisioner signals
+    if let Ok(nats_url) = std::env::var("PGDOG_NATS_URL") {
+        tokio::spawn(async move { config::nats_watcher::watch(&nats_url).await });
     }
 
     let dns_cache_override_enabled = general.dns_ttl().is_some();

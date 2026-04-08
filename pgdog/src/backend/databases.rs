@@ -121,9 +121,18 @@ pub async fn cancel_all(database: &str) -> Result<(), Error> {
 }
 
 /// Re-create pools from config.
+/// If PGDOG_CONFIG_DATABASE_URL is set, reload from Postgres instead of TOML.
 pub fn reload() -> Result<(), Error> {
-    let old_config = config();
-    let new_config = load(&old_config.config_path, &old_config.users_path)?;
+    let new_config = if let Some(db_url) = crate::config::postgres_config_url() {
+        // Reload from Postgres — run async in a blocking context
+        let rt = tokio::runtime::Handle::current();
+        rt.block_on(async {
+            crate::config::from_postgres(&db_url).await
+        })?
+    } else {
+        let old_config = config();
+        load(&old_config.config_path, &old_config.users_path)?
+    };
     let databases = from_config(&new_config);
 
     replace_databases(databases, true)?;

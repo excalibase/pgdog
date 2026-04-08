@@ -9,6 +9,7 @@ pub mod memory;
 pub mod networking;
 pub mod overrides;
 pub mod pooling;
+pub mod postgres;
 pub mod replication;
 pub mod rewrite;
 pub mod sharding;

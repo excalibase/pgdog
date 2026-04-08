@@ -7,6 +7,7 @@ pub mod database;
 pub mod error;
 pub mod general;
 pub mod memory;
+pub mod nats_watcher;
 pub mod networking;
 pub mod overrides;
 pub mod pooling;
@@ -67,6 +68,19 @@ pub fn set(mut config: ConfigAndUsers) -> Result<ConfigAndUsers, Error> {
     }
     CONFIG.store(Arc::new(config.clone()));
     Ok(config)
+}
+
+/// Check if Postgres-backed config is enabled.
+pub fn postgres_config_url() -> Option<String> {
+    env::var("PGDOG_CONFIG_DATABASE_URL").ok()
+}
+
+/// Load configuration from a PostgreSQL database.
+pub async fn from_postgres(database_url: &str) -> Result<ConfigAndUsers, Error> {
+    let config = pgdog_config::postgres::from_postgres(database_url)
+        .await
+        .map_err(|e| Error::ParseError(format!("postgres config: {}", e)))?;
+    set(config)
 }
 
 /// Load configuration from a list of database URLs.
