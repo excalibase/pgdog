@@ -1,0 +1,62 @@
+# Excalibase PgDog deployment values
+# Uses the official pgdog Helm chart with our fork image
+#
+# Install:
+#   helm repo add pgdog https://helm.pgdog.dev
+#   helm install pgdog pgdog/pgdog -n excalibase-platform -f charts/excalibase-pgdog-values.yaml
+
+image:
+  repository: ghcr.io/excalibase/pgdog
+  tag: "pg-config"
+  pullPolicy: IfNotPresent
+
+replicas: 2
+port: 6432
+restartOnConfigChange: true
+
+# Connection pooling
+defaultPoolSize: 10
+poolerMode: "transaction"
+readWriteSplit: "exclude_primary"
+loadBalancingStrategy: "round_robin"
+readWriteStrategy: "conservative"
+healthcheckInterval: 5000
+
+# Resources
+resources:
+  requests:
+    cpu: 500m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+# PgDog reads config from platform-db (not TOML)
+# Set via env vars or existingSecret
+env:
+  - name: PGDOG_CONFIG_DATABASE_URL
+    valueFrom:
+      secretKeyRef:
+        name: platform-db-app
+        key: uri
+  - name: PGDOG_NATS_URL
+    value: "nats://nats.excalibase-platform.svc.cluster.local:4222"
+
+# No static databases/users needed — loaded from platform-db
+databases: []
+users: []
+
+# Monitoring
+openMetricsPort: 9090
+serviceMonitor:
+  enabled: false  # enable when Prometheus operator is installed
+
+# PDB
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Anti-affinity for HA
+podAntiAffinity:
+  enabled: true
+  type: soft
